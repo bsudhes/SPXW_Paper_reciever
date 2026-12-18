@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: spxw-paper-receiver
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --workers 1 --threads 4 --timeout 30
+    healthCheckPath: /health
+    disk:
+      name: spxw-paper-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DB_PATH
+        value: /var/data/spxw_paper_trades.db
+      - key: MAX_BUDGET_USD
+        value: "150"
+      - key: WEBHOOK_TOKEN
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
