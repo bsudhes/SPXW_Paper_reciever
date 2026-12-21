@@ -63,14 +63,82 @@ def extract_message():
 
 
 # =========================================================
+# COMMON HELPERS
+# =========================================================
+
+def detect_crypto(ticker):
+    ticker = ticker.upper()
+
+    return (
+        ticker.endswith(".P")
+        or "USDT" in ticker
+        or "USDC" in ticker
+        or ticker in (
+            "BTCUSD",
+            "ETHUSD",
+            "BTCUSDT",
+            "ETHUSDT"
+        )
+    )
+
+
+def extract_ticker(clean, upper):
+    # Standard BUY / SELL format
+    match = re.search(
+        r"\b(?:BUY|SELL|CALL|PUT|SHORT|LONG)\s*[·|]\s*"
+        r"([A-Z0-9._:-]+)",
+        upper
+    )
+
+    if match:
+        return match.group(1)
+
+    # Management alert format:
+    # QQQ [5] · TP1 hit
+    match = re.search(
+        r"^\s*[·|]?\s*([A-Z0-9._:-]+)\s*"
+        r"(?:\[(\d+)\])?\s*[·|]",
+        upper
+    )
+
+    if match:
+        return match.group(1)
+
+    return "MARKET"
+
+
+def extract_timeframe(clean):
+    match = re.search(
+        r"\[(\d+)\]",
+        clean
+    )
+
+    return match.group(1) if match else None
+
+
+def base_embed(title, description, color, fields, received_at):
+    return {
+        "author": {
+            "name": "💩 DOOKIES TRADE BOT"
+        },
+        "title": title,
+        "description": description,
+        "color": color,
+        "fields": fields,
+        "footer": {
+            "text": "DOOKIES TRADE BOT • Automated Trading Alerts"
+        },
+        "timestamp": received_at
+    }
+
+
+# =========================================================
 # DOOKIES TRADE BOT DISCORD EMBED
 # =========================================================
 
 def build_discord_embed(message, received_at):
 
     text = str(message).strip()
-
-    # Remove surrounding quotation marks
     text = text.strip('"').strip("'").strip()
 
     # Remove GODMODE branding and version
@@ -81,19 +149,21 @@ def build_discord_embed(message, received_at):
         flags=re.IGNORECASE
     ).strip()
 
-    # Remove any remaining surrounding quotation marks
     clean = clean.strip('"').strip("'").strip()
-
     upper = clean.upper()
+
+    ticker = extract_ticker(clean, upper)
+    crypto = detect_crypto(ticker)
+    timeframe = extract_timeframe(clean)
+
+    asset_type = "CRYPTO" if crypto else "STOCK / ETF"
 
     # -----------------------------------------------------
     # TAKE PROFIT DETECTION
     # -----------------------------------------------------
 
     tp_match = re.search(
-        r"^\s*[·|]?\s*([A-Z0-9._:-]+)\s*"
-        r"(?:\[(\d+)\])?\s*[·|]\s*"
-        r"(TP[123])\s+HIT\b"
+        r"\b(TP[123])\s+HIT\b"
         r"(?:\s*@\s*([^\s(·]+))?",
         clean,
         re.IGNORECASE
@@ -101,10 +171,8 @@ def build_discord_embed(message, received_at):
 
     if tp_match:
 
-        ticker = tp_match.group(1).upper()
-        timeframe = tp_match.group(2)
-        target = tp_match.group(3).upper()
-        hit_price = tp_match.group(4)
+        target = tp_match.group(1).upper()
+        hit_price = tp_match.group(2)
 
         tp_emojis = {
             "TP1": "💰",
@@ -117,20 +185,6 @@ def build_discord_embed(message, received_at):
             "TP2": 0xF59E0B,
             "TP3": 0x8B5CF6
         }
-
-        crypto = (
-            ticker.endswith(".P")
-            or "USDT" in ticker
-            or "USDC" in ticker
-            or ticker in (
-                "BTCUSD",
-                "ETHUSD",
-                "BTCUSDT",
-                "ETHUSDT"
-            )
-        )
-
-        asset_type = "CRYPTO" if crypto else "STOCK / ETF"
 
         fields = [
             {
@@ -172,28 +226,80 @@ def build_discord_embed(message, received_at):
                 "inline": False
             })
 
-        return {
-            "author": {
-                "name": "💩 DOOKIES TRADE BOT"
+        return base_embed(
+            f"{tp_emojis[target]}  {ticker} · {target} HIT",
+            "**TAKE PROFIT MILESTONE REACHED**",
+            tp_colors[target],
+            fields,
+            received_at
+        )
+
+    # -----------------------------------------------------
+    # BREAKEVEN / STOPPED TRADE DETECTION
+    # -----------------------------------------------------
+
+    breakeven = bool(re.search(
+        r"\b(?:BREAKEVEN|BREAK EVEN|STOPPED AT BE|"
+        r"STOPPED AT BREAKEVEN)\b",
+        upper
+    ))
+
+    if breakeven:
+
+        price_match = re.search(
+            r"(?:BREAKEVEN|BREAK EVEN)\s*"
+            r"(?:(?:@|AT)\s*)?([0-9]+(?:\.[0-9]+)?)",
+            clean,
+            re.IGNORECASE
+        )
+
+        pnl_match = re.search(
+            r"([+-]?[0-9]+(?:\.[0-9]+)?)R",
+            clean,
+            re.IGNORECASE
+        )
+
+        fields = [
+            {
+                "name": "RESULT",
+                "value": "BREAKEVEN",
+                "inline": True
             },
+            {
+                "name": "ASSET TYPE",
+                "value": asset_type,
+                "inline": True
+            }
+        ]
 
-            "title": (
-                f"{tp_emojis[target]}  "
-                f"{ticker} · {target} HIT"
-            ),
+        if timeframe:
+            fields.append({
+                "name": "TIMEFRAME",
+                "value": f"{timeframe}m",
+                "inline": True
+            })
 
-            "description": "**TAKE PROFIT MILESTONE REACHED**",
+        if price_match:
+            fields.append({
+                "name": "EXIT PRICE",
+                "value": f"`{price_match.group(1)}`",
+                "inline": True
+            })
 
-            "color": tp_colors[target],
+        if pnl_match:
+            fields.append({
+                "name": "TRADE RESULT",
+                "value": f"`{pnl_match.group(1)}R`",
+                "inline": True
+            })
 
-            "fields": fields,
-
-            "footer": {
-                "text": "DOOKIES TRADE BOT • Automated Trading Alerts"
-            },
-
-            "timestamp": received_at
-        }
+        return base_embed(
+            f"⚖️  {ticker} · BREAKEVEN",
+            "**TRADE CLOSED AT BREAKEVEN**",
+            0xF59E0B,
+            fields,
+            received_at
+        )
 
     # -----------------------------------------------------
     # STANDARD BUY / SELL SIGNAL DETECTION
@@ -214,40 +320,13 @@ def build_discord_embed(message, received_at):
         color = 0x8B5CF6
         emoji = "🟣"
 
-    ticker_match = re.search(
-        r"\b(?:BUY|SELL|CALL|PUT)\s*[·|]\s*([A-Z0-9._:-]+)",
-        upper
-    )
+    strategy = "DOOKIE" if crypto else "STOCK SIGNAL"
 
-    ticker = ticker_match.group(1) if ticker_match else "MARKET"
-
-    crypto = (
-        ticker.endswith(".P")
-        or "USDT" in ticker
-        or "USDC" in ticker
-        or ticker in (
-            "BTCUSD",
-            "ETHUSD",
-            "BTCUSDT",
-            "ETHUSDT"
-        )
-    )
-
-    if crypto:
-        strategy = "DOOKIE"
-        asset_type = "CRYPTO"
-
-    elif "SWING" in upper:
+    if not crypto and "SWING" in upper:
         strategy = "SWING"
-        asset_type = "STOCK / ETF"
 
-    elif "BALANCED" in upper:
+    elif not crypto and "BALANCED" in upper:
         strategy = "BALANCED"
-        asset_type = "STOCK / ETF"
-
-    else:
-        strategy = "STOCK SIGNAL"
-        asset_type = "STOCK / ETF"
 
     fields = []
 
@@ -287,32 +366,27 @@ def build_discord_embed(message, received_at):
         "inline": True
     })
 
-    if len(fields) == 2:
+    if timeframe:
+        fields.insert(2, {
+            "name": "TIMEFRAME",
+            "value": f"{timeframe}m",
+            "inline": True
+        })
+
+    if len(fields) <= 2:
         fields.append({
             "name": "SIGNAL DETAILS",
             "value": clean[:1000],
             "inline": False
         })
 
-    return {
-        "author": {
-            "name": "💩 DOOKIES TRADE BOT"
-        },
-
-        "title": f"{emoji}  {direction} · {ticker}",
-
-        "description": f"**{strategy} STRATEGY**",
-
-        "color": color,
-
-        "fields": fields,
-
-        "footer": {
-            "text": "DOOKIES TRADE BOT • Automated Trading Alerts"
-        },
-
-        "timestamp": received_at
-    }
+    return base_embed(
+        f"{emoji}  {direction} · {ticker}",
+        f"**{strategy} STRATEGY**",
+        color,
+        fields,
+        received_at
+    )
 
 
 # =========================================================
@@ -343,6 +417,8 @@ def health():
         })
 
     except Exception as e:
+        app.logger.exception("Health check failed")
+
         return jsonify({
             "ok": False,
             "error": str(e)
@@ -398,9 +474,7 @@ def receive_alert(token):
             discord_sent = True
 
         except requests.RequestException:
-            app.logger.exception(
-                "Discord delivery failed"
-            )
+            app.logger.exception("Discord delivery failed")
 
     with get_db() as conn:
         conn.execute(
