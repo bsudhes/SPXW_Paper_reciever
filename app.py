@@ -70,6 +70,9 @@ def build_discord_embed(message, received_at):
 
     text = str(message).strip()
 
+    # Remove surrounding quotation marks
+    text = text.strip('"').strip("'").strip()
+
     # Remove GODMODE branding and version
     clean = re.sub(
         r"^\s*GODMODE(?:\s+v[\d.]+)?\s*",
@@ -77,6 +80,9 @@ def build_discord_embed(message, received_at):
         text,
         flags=re.IGNORECASE
     ).strip()
+
+    # Remove any remaining surrounding quotation marks
+    clean = clean.strip('"').strip("'").strip()
 
     upper = clean.upper()
 
@@ -100,21 +106,18 @@ def build_discord_embed(message, received_at):
         target = tp_match.group(3).upper()
         hit_price = tp_match.group(4)
 
-        # TP milestone emojis
         tp_emojis = {
             "TP1": "💰",
             "TP2": "💰🔥",
             "TP3": "💰🔥✈️"
         }
 
-        # Milestone colors
         tp_colors = {
             "TP1": 0x22C55E,
             "TP2": 0xF59E0B,
             "TP3": 0x8B5CF6
         }
 
-        # Detect crypto
         crypto = (
             ticker.endswith(".P")
             or "USDT" in ticker
@@ -156,7 +159,6 @@ def build_discord_embed(message, received_at):
                 "inline": True
             })
 
-        # Extract stop update, such as SL → breakeven
         stop_match = re.search(
             r"\(([^)]*(?:SL|STOP)[^)]*)\)",
             clean,
@@ -212,7 +214,6 @@ def build_discord_embed(message, received_at):
         color = 0x8B5CF6
         emoji = "🟣"
 
-    # Ticker detection
     ticker_match = re.search(
         r"\b(?:BUY|SELL|CALL|PUT)\s*[·|]\s*([A-Z0-9._:-]+)",
         upper
@@ -220,7 +221,6 @@ def build_discord_embed(message, received_at):
 
     ticker = ticker_match.group(1) if ticker_match else "MARKET"
 
-    # Crypto detection
     crypto = (
         ticker.endswith(".P")
         or "USDT" in ticker
@@ -233,7 +233,6 @@ def build_discord_embed(message, received_at):
         )
     )
 
-    # Strategy detection
     if crypto:
         strategy = "DOOKIE"
         asset_type = "CRYPTO"
@@ -250,7 +249,6 @@ def build_discord_embed(message, received_at):
         strategy = "STOCK SIGNAL"
         asset_type = "STOCK / ETF"
 
-    # Extract trade information
     fields = []
 
     patterns = [
@@ -277,7 +275,6 @@ def build_discord_embed(message, received_at):
                 "inline": True
             })
 
-    # Strategy information
     fields.insert(0, {
         "name": "STRATEGY",
         "value": strategy,
@@ -290,7 +287,6 @@ def build_discord_embed(message, received_at):
         "inline": True
     })
 
-    # Fallback for unexpected alert formats
     if len(fields) == 2:
         fields.append({
             "name": "SIGNAL DETAILS",
@@ -372,7 +368,6 @@ def receive_alert(token):
 
     received_at = datetime.now(timezone.utc).isoformat()
 
-    # Save alert
     with get_db() as conn:
         cursor = conn.execute(
             "INSERT INTO alerts (received_at, message) VALUES (?, ?)",
@@ -383,7 +378,6 @@ def receive_alert(token):
 
     discord_sent = False
 
-    # Send Discord embed
     if DISCORD_WEBHOOK_URL:
         try:
             embed = build_discord_embed(
@@ -408,7 +402,6 @@ def receive_alert(token):
                 "Discord delivery failed"
             )
 
-    # Update delivery status
     with get_db() as conn:
         conn.execute(
             "UPDATE alerts SET discord_sent = ? WHERE id = ?",
