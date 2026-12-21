@@ -80,7 +80,123 @@ def build_discord_embed(message, received_at):
 
     upper = clean.upper()
 
-    # Direction detection
+    # -----------------------------------------------------
+    # TAKE PROFIT DETECTION
+    # -----------------------------------------------------
+
+    tp_match = re.search(
+        r"^\s*[·|]?\s*([A-Z0-9._:-]+)\s*"
+        r"(?:\[(\d+)\])?\s*[·|]\s*"
+        r"(TP[123])\s+HIT\b"
+        r"(?:\s*@\s*([^\s(·]+))?",
+        clean,
+        re.IGNORECASE
+    )
+
+    if tp_match:
+
+        ticker = tp_match.group(1).upper()
+        timeframe = tp_match.group(2)
+        target = tp_match.group(3).upper()
+        hit_price = tp_match.group(4)
+
+        # TP milestone emojis
+        tp_emojis = {
+            "TP1": "💰",
+            "TP2": "💰🔥",
+            "TP3": "💰🔥✈️"
+        }
+
+        # Milestone colors
+        tp_colors = {
+            "TP1": 0x22C55E,
+            "TP2": 0xF59E0B,
+            "TP3": 0x8B5CF6
+        }
+
+        # Detect crypto
+        crypto = (
+            ticker.endswith(".P")
+            or "USDT" in ticker
+            or "USDC" in ticker
+            or ticker in (
+                "BTCUSD",
+                "ETHUSD",
+                "BTCUSDT",
+                "ETHUSDT"
+            )
+        )
+
+        asset_type = "CRYPTO" if crypto else "STOCK / ETF"
+
+        fields = [
+            {
+                "name": "MILESTONE",
+                "value": target,
+                "inline": True
+            },
+            {
+                "name": "ASSET TYPE",
+                "value": asset_type,
+                "inline": True
+            }
+        ]
+
+        if timeframe:
+            fields.append({
+                "name": "TIMEFRAME",
+                "value": f"{timeframe}m",
+                "inline": True
+            })
+
+        if hit_price:
+            fields.append({
+                "name": "HIT PRICE",
+                "value": f"`{hit_price}`",
+                "inline": True
+            })
+
+        # Extract stop update, such as SL → breakeven
+        stop_match = re.search(
+            r"\(([^)]*(?:SL|STOP)[^)]*)\)",
+            clean,
+            re.IGNORECASE
+        )
+
+        if stop_match:
+            fields.append({
+                "name": "STOP UPDATE",
+                "value": stop_match.group(1).strip(),
+                "inline": False
+            })
+
+        return {
+            "author": {
+                "name": "💩 DOOKIES TRADE BOT"
+            },
+
+            "title": (
+                f"{tp_emojis[target]}  "
+                f"{ticker} · {target} HIT"
+            ),
+
+            "description": "**TAKE PROFIT MILESTONE REACHED**",
+
+            "color": tp_colors[target],
+
+            "fields": fields,
+
+            "footer": {
+                "text": "DOOKIES TRADE BOT • Automated Trading Alerts"
+            },
+
+            "timestamp": received_at
+        }
+
+    # -----------------------------------------------------
+    # STANDARD BUY / SELL SIGNAL DETECTION
+    # -----------------------------------------------------
+
     if re.search(r"\b(SELL|PUT|SHORT|BEARISH)\b", upper):
         direction = "SELL"
         color = 0xEF4444
@@ -182,10 +298,9 @@ def build_discord_embed(message, received_at):
             "inline": False
         })
 
-    # Final Discord embed
     return {
         "author": {
-            "name": "🍪 DOOKIES TRADE BOT"
+            "name": "💩 DOOKIES TRADE BOT"
         },
 
         "title": f"{emoji}  {direction} · {ticker}",
